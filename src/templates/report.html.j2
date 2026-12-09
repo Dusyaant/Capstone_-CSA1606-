@@ -1,0 +1,247 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Trust Reconstruction {{ r.label }}</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0d1016; --panel: #151a23; --panel-2: #1b212c; --line: #283040;
+    --text: #e4e8ef; --muted: #8d97a8; --faint: #5f6878;
+    --hi: #3fb950; --hi-bg: rgba(63,185,80,.14);
+    --mid: #d29922; --mid-bg: rgba(210,153,34,.14);
+    --lo: #f85149; --lo-bg: rgba(248,81,73,.14);
+    --stomp: #bc8cff; --stomp-bg: rgba(188,140,255,.13);
+    --clock: #58a6ff; --clock-bg: rgba(88,166,255,.13);
+    --mono: ui-monospace, "Cascadia Code", "SFMono-Regular", Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text);
+         font: 14px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+  main { max-width: 1320px; margin: 0 auto; padding: 28px 16px 60px; }
+  h1 { font-size: 22px; margin: 0 0 4px; letter-spacing: -.01em; }
+  h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .08em; color: var(--muted);
+       margin: 34px 0 12px; font-weight: 600; }
+  .sub { color: var(--muted); margin: 0; }
+  .meta { color: var(--faint); font-size: 12px; margin-top: 6px; }
+  header { display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; align-items: flex-start; }
+  .chip { display: inline-block; padding: 3px 10px; border-radius: 999px; font-size: 12px; font-weight: 600;
+          border: 1px solid var(--line); background: var(--panel); white-space: nowrap; }
+  .chip.ok { color: var(--hi); border-color: rgba(63,185,80,.4); }
+  .chip.bad { color: var(--lo); border-color: rgba(248,81,73,.5); }
+
+  .alerts { display: grid; gap: 8px; }
+  .alert { border: 1px solid var(--line); border-left: 4px solid; border-radius: 8px; padding: 10px 14px;
+           background: var(--panel); }
+  .alert .head { display: flex; gap: 10px; flex-wrap: wrap; align-items: baseline; }
+  .alert .kind { font-weight: 700; font-family: var(--mono); font-size: 13px; }
+  .alert .where { color: var(--muted); font-size: 12px; }
+  .alert p { margin: 4px 0 0; color: var(--text); }
+  .alert.crit { border-left-color: var(--lo); background: linear-gradient(90deg, var(--lo-bg), var(--panel) 40%); }
+  .alert.crit .kind { color: var(--lo); }
+  .alert.warn { border-left-color: var(--mid); background: linear-gradient(90deg, var(--mid-bg), var(--panel) 40%); }
+  .alert.warn .kind { color: var(--mid); }
+  .alert.stomp { border-left-color: var(--stomp); background: linear-gradient(90deg, var(--stomp-bg), var(--panel) 40%); }
+  .alert.stomp .kind { color: var(--stomp); }
+  .alert.clock { border-left-color: var(--clock); background: linear-gradient(90deg, var(--clock-bg), var(--panel) 40%); }
+  .alert.clock .kind { color: var(--clock); }
+  .alert.clean { border-left-color: var(--hi); }
+  .alert.clean .kind { color: var(--hi); }
+
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 10px; }
+  .card { background: var(--panel); border: 1px solid var(--line); border-radius: 10px; padding: 12px 14px; }
+  .card .label { color: var(--muted); font-size: 12px; }
+  .card .value { font-size: 24px; font-weight: 650; font-variant-numeric: tabular-nums; margin-top: 2px; }
+  .card .note { color: var(--faint); font-size: 12px; }
+
+  .scroll { overflow-x: auto; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); }
+  table { border-collapse: collapse; width: 100%; }
+  th, td { padding: 7px 10px; text-align: left; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-size: 12px; color: var(--muted); font-weight: 600; background: var(--panel-2); position: sticky; top: 0; }
+  tr:last-child td { border-bottom: 0; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; }
+  .mono { font-family: var(--mono); font-size: 12px; }
+
+  .badge { display: inline-block; min-width: 48px; text-align: center; padding: 2px 8px; border-radius: 6px;
+           font-family: var(--mono); font-size: 12px; font-weight: 600; }
+  .badge.hi { color: var(--hi); background: var(--hi-bg); }
+  .badge.mid { color: var(--mid); background: var(--mid-bg); }
+  .badge.lo { color: var(--lo); background: var(--lo-bg); }
+  .phase { display: inline-block; padding: 1px 7px; border-radius: 5px; font-size: 11px; font-weight: 600;
+           border: 1px solid var(--line); color: var(--text); white-space: nowrap; }
+  .flag { display: inline-block; margin: 1px 3px 1px 0; padding: 0 6px; border-radius: 4px; font-size: 10.5px;
+          font-family: var(--mono); background: var(--panel-2); color: var(--muted); border: 1px solid var(--line); }
+  .flag.TIMESTOMPING_SUSPECTED, .flag.TIMESTOMP_ARTIFACT { color: var(--stomp); border-color: rgba(188,140,255,.4); }
+  .flag.CLOCK_CORRECTED { color: var(--clock); border-color: rgba(88,166,255,.4); }
+  .flag.LOG_CLEARED { color: var(--lo); border-color: rgba(248,81,73,.4); }
+
+  .killchain td, .killchain th { text-align: center; }
+  .killchain td:first-child, .killchain th:first-child { text-align: left; font-weight: 600; }
+  .cell-empty { color: var(--faint); }
+  .missed { color: var(--lo); font-size: 11px; font-weight: 700; letter-spacing: .04em; border: 1px dashed var(--lo);
+            border-radius: 6px; padding: 2px 8px; }
+  .spurious { outline: 1px dashed var(--mid); outline-offset: 2px; }
+  .tactic { display: block; color: var(--faint); font-size: 10.5px; font-weight: 500; }
+
+  .toolbar { display: flex; gap: 16px; align-items: center; flex-wrap: wrap; margin-bottom: 10px; color: var(--muted); font-size: 13px; }
+  .toolbar label { display: inline-flex; gap: 6px; align-items: center; cursor: pointer; }
+  tr.benign td { color: var(--muted); }
+  tr.benign .badge { opacity: .7; }
+  table.only-mapped tr.benign { display: none; }
+  .raw { color: var(--faint); text-decoration: line-through; display: block; }
+  .shift { color: var(--clock); }
+  .legend { color: var(--muted); font-size: 12px; line-height: 1.7; }
+  .legend code { font-family: var(--mono); color: var(--text); }
+  .status-ok { color: var(--hi); font-weight: 600; }
+  .status-bad { color: var(--lo); font-weight: 600; }
+</style>
+</head>
+<body>
+<main>
+  <header>
+    <div>
+      <h1>Ransomware Trust Reconstruction &middot; {{ r.label }}</h1>
+      <p class="sub">{{ r.description }}</p>
+      <p class="meta">Generated {{ generated }} &middot; ransomware-trust-reconstructor v{{ version }} &middot;
+        {{ r.timeline|length }} events ({{ mapped }} mapped to ATT&amp;CK) &middot; {{ r.duplicates_merged }} duplicate views merged</p>
+    </div>
+    <span class="chip {{ 'ok' if custody_ok else 'bad' }}">{{ 'Evidence integrity verified' if custody_ok else 'EVIDENCE ALTERED' }}</span>
+  </header>
+
+  <h2>Tamper &amp; gap alerts</h2>
+  <div class="alerts">
+    {% for item in findings %}
+    {% set f = item.f %}
+    <div class="alert {{ item.style }}">
+      <div class="head">
+        <span class="kind">{{ f.kind.value }}</span>
+        <span class="chip">{{ f.severity.value }}</span>
+        <span class="where">{{ f.host }}{% if f.channel %} &middot; {{ f.channel|chan }}{% endif %} &middot; {{ f.start|t }} &rarr; {{ f.end|t }} UTC</span>
+      </div>
+      <p>{{ f.description }}</p>
+    </div>
+    {% else %}
+    <div class="alert clean"><div class="head"><span class="kind">NO ANTI-FORENSIC INDICATORS</span></div>
+      <p>No log clearing, silent channels, timestomping or clock manipulation detected.</p></div>
+    {% endfor %}
+  </div>
+
+  {% if m %}
+  <h2>Evaluation against ground truth</h2>
+  <div class="cards">
+    <div class="card"><div class="label">Ordering accuracy</div><div class="value">{{ m.ordering_accuracy|num }}</div>
+      <div class="note">raw timestamps {{ m.ordering_accuracy_raw|num }} &middot; {{ m.ordering_pairs }} pairs</div></div>
+    <div class="card"><div class="label">Phase precision</div><div class="value">{{ m.phase_precision|num }}</div>
+      <div class="note">event level, micro-averaged</div></div>
+    <div class="card"><div class="label">Phase recall</div><div class="value">{{ m.phase_recall|num }}</div>
+      <div class="note">{{ m.malicious_present }}/{{ m.malicious_total }} malicious events survived</div></div>
+    <div class="card"><div class="label">Tamper-detection recall</div><div class="value">{{ m.tamper_recall|pct }}</div>
+      <div class="note">{{ m.tamper_detected }}/{{ m.tamper_total }} injected artefacts</div></div>
+    <div class="card"><div class="label">False positives</div><div class="value">{{ m.false_positives }}</div>
+      <div class="note">of {{ m.findings_total }} findings</div></div>
+    <div class="card"><div class="label">Brier score</div><div class="value">{{ m.brier_score|num(4) }}</div>
+      <div class="note">{{ m.claims_evaluated }} claims &middot; lower is better</div></div>
+  </div>
+  {% endif %}
+
+  <h2>Kill chain &middot; claim confidence by host</h2>
+  <div class="scroll">
+    <table class="killchain">
+      <thead><tr><th>Host</th>{% for p in kill_chain.phases %}<th>{{ p.label }}<span class="tactic">{{ p.tactic_id }}</span></th>{% endfor %}</tr></thead>
+      <tbody>
+      {% for row in kill_chain.rows %}
+        <tr><td>{{ row.host }}</td>
+        {% for cell in row.cells %}
+          <td>
+          {% if cell.claim %}
+            <span class="badge {{ cell.claim.C_claim|conf }}{% if cell.graded and not cell.expected %} spurious{% endif %}"
+                  title="{{ cell.claim.supporting_events|length }} supporting events">{{ '%.3f'|format(cell.claim.C_claim) }}</span>
+          {% elif cell.expected %}
+            <span class="missed" title="Ground truth says this happened; all evidence was destroyed">MISSED</span>
+          {% else %}<span class="cell-empty">&mdash;</span>{% endif %}
+          </td>
+        {% endfor %}
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Reconstructed claims</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Phase</th><th>Host</th><th>Window (UTC, corrected)</th><th class="num">Events</th><th class="num">C_claim</th><th>Statement</th></tr></thead>
+      <tbody>
+      {% for c in r.claims %}
+        <tr><td><span class="phase">{{ c.phase.label }}</span></td><td>{{ c.host }}</td>
+          <td class="mono">{{ c.start|t }}<br>{{ c.end|t }}</td>
+          <td class="num">{{ c.supporting_events|length }}</td>
+          <td class="num"><span class="badge {{ c.C_claim|conf }}">{{ '%.3f'|format(c.C_claim) }}</span></td>
+          <td>{{ c.statement }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Reconstructed timeline</h2>
+  <div class="toolbar">
+    <label><input type="checkbox" id="onlyMapped" checked> Only ATT&amp;CK-mapped events</label>
+    <span>Badges: <span class="badge hi">&ge; 0.80</span> <span class="badge mid">0.50&ndash;0.79</span> <span class="badge lo">&lt; 0.50</span></span>
+  </div>
+  <div class="scroll">
+    <table id="timeline" class="only-mapped">
+      <thead><tr><th>Time (UTC, corrected)</th><th>Host</th><th>Artefact</th><th>Detail</th><th>Phase</th>
+        <th class="num">R</th><th class="num">K</th><th class="num">T</th><th class="num">C</th><th>Flags</th></tr></thead>
+      <tbody>
+      {% for row in rows %}
+      {% set ev = row.ev %}
+        <tr class="{{ '' if ev.attck_phase else 'benign' }}">
+          <td class="mono">{% if row.shifted %}<span class="raw" title="as recorded">{{ ev.raw_timestamp|t }}</span><span class="shift">{{ ev.corrected_timestamp|t }}</span>{% else %}{{ ev.corrected_timestamp|t }}{% endif %}</td>
+          <td>{{ ev.host }}</td>
+          <td class="mono">{{ row.label }}<br><span style="color:var(--faint)">{{ ev.source_tool }}</span></td>
+          <td class="mono">{{ row.text }}</td>
+          <td>{% if ev.attck_phase %}<span class="phase">{{ ev.attck_phase.label }}</span>{% endif %}</td>
+          <td class="num mono">{{ '%.2f'|format(ev.R_source) }}</td>
+          <td class="num mono">{{ '%.2f'|format(ev.K_clock) }}</td>
+          <td class="num mono">{{ '%.2f'|format(ev.T_timestamp) }}</td>
+          <td class="num"><span class="badge {{ row.cls }}">{{ '%.2f'|format(ev.C_event) }}</span></td>
+          <td>{% for fl in ev.flags %}<span class="flag {{ fl }}">{{ fl }}</span>{% endfor %}</td>
+        </tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Chain of custody</h2>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>Evidence file</th><th class="num">Bytes</th><th class="num">Parsed</th><th class="num">Rejected</th><th>SHA-256 before</th><th>SHA-256 after</th><th>Status</th></tr></thead>
+      <tbody>
+      {% for c in r.custody %}
+        <tr><td class="mono">{{ c.path }}</td><td class="num">{{ c.size_bytes }}</td><td class="num">{{ c.lines_parsed }}</td>
+          <td class="num">{{ c.lines_rejected }}</td><td class="mono">{{ c.sha256_before }}</td><td class="mono">{{ c.sha256_after }}</td>
+          <td class="{{ 'status-ok' if c.verified else 'status-bad' }}">{{ 'VERIFIED' if c.verified else 'ALTERED' }}</td></tr>
+      {% endfor %}
+      </tbody>
+    </table>
+  </div>
+
+  <h2>Method</h2>
+  <div class="legend">
+    <code>C_event = R &times; K &times; T</code>.
+    R is source reliability: DC EVTX 0.95, endpoint EVTX 0.85, USN 0.75, $FN 0.70, $SI 0.55.
+    K is clock confidence, <code>1 / (1 + 0.25 &middot; |offset h|)</code>, applied after an Event 4616 jump of at least 60 s.
+    T is timestamp trust: 0.3 when $SI predates $FN or the USN create record, 0.2 if it is also whole-second, 0.8 for a whole-second $SI alone.<br>
+    <code>C_claim = 1 &minus; &prod;(1 &minus; C_event)</code>, a noisy-OR over independent, de-duplicated evidence.
+    <span class="missed">MISSED</span> marks a true phase with no surviving evidence. A dashed outline marks a claim that is not in the ground truth.
+  </div>
+</main>
+<script>
+  (function () {
+    var box = document.getElementById("onlyMapped"), table = document.getElementById("timeline");
+    box.addEventListener("change", function () { table.classList.toggle("only-mapped", box.checked); });
+  })();
+</script>
+</body>
+</html>
